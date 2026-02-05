@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RGB浓度智能反演 (3-400 uM)</title>
+    <style>
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; 
+            max-width: 600px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            background-color: #f4f6f8; 
+            color: #333;
+        }
+        .container { 
+            background: white; 
+            padding: 30px; 
+            border-radius: 16px; 
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08); 
+        }
+        h2 { 
+            text-align: center; 
+            color: #2c3e50; 
+            margin-bottom: 25px; 
+            font-weight: 700;
+        }
+        .input-group { margin-bottom: 20px; }
+        label { 
+            display: block; 
+            margin-bottom: 8px; 
+            font-weight: 600; 
+            color: #555;
+        }
+        input[type="number"] { 
+            width: 100%; 
+            padding: 14px; 
+            border: 2px solid #e1e4e8; 
+            border-radius: 10px; 
+            font-size: 16px; 
+            box-sizing: border-box; 
+            transition: all 0.3s;
+            background: #fafafa;
+        }
+        input:focus { 
+            border-color: #0366d6; 
+            background: white; 
+            outline: none; 
+        }
+        button { 
+            width: 100%; 
+            padding: 16px; 
+            background-color: #2ea44f; 
+            color: white; 
+            border: none; 
+            border-radius: 10px; 
+            font-size: 18px; 
+            font-weight: bold; 
+            cursor: pointer; 
+            margin-top: 10px;
+            transition: background-color 0.2s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        button:active { transform: scale(0.98); }
+        
+        /* 结果显示区域 */
+        #result-area { margin-top: 25px; display: none; animation: fadeIn 0.5s; }
+        .result-box { padding: 20px; border-radius: 12px; text-align: center; line-height: 1.6; }
+        
+        .success { 
+            background-color: #f0fff4; 
+            color: #1a7f37; 
+            border: 1px solid #99cea8; 
+        }
+        .warning { 
+            background-color: #fff8c5; 
+            color: #825000; 
+            border: 1px solid #eac54f; 
+        }
+        .error { 
+            background-color: #ffebe9; 
+            color: #cf222e; 
+            border: 1px solid #ff8182; 
+        }
+        
+        .footer { text-align: center; margin-top: 30px; font-size: 12px; color: #888; }
+        .tech-info { 
+            font-family: monospace; 
+            background: #eee; 
+            padding: 8px; 
+            border-radius: 6px; 
+            margin-top: 10px; 
+            font-size: 11px;
+            word-break: break-all;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🧪 浓度在线计算器</h2>
+    <p style="text-align:center; color:#666; font-size:14px; margin-bottom:20px;">
+        请输入待测样品的 RGB 值
+    </p>
+    
+    <div class="input-group">
+        <label>R (红色分量)</label>
+        <input type="number" id="val_r" placeholder="0 - 255">
+    </div>
+    <div class="input-group">
+        <label>G (绿色分量)</label>
+        <input type="number" id="val_g" placeholder="0 - 255">
+    </div>
+    <div class="input-group">
+        <label>B (蓝色分量)</label>
+        <input type="number" id="val_b" placeholder="0 - 255">
+    </div>
+    
+    <button onclick="calculate()">开始计算</button>
+
+    <div id="result-area"></div>
+</div>
+
+<div class="footer">
+    <div>线性范围: 3.0 - 400.0 uM</div>
+    <div class="tech-info">
+        Model: I = (-2R + 1G - 2B + 765) / (255-R)<br>
+        Regression: C = (I - 2.2071) / 0.0031
+    </div>
+</div>
+
+<script>
+    // ============================================================
+    // ✅ 已填入 image_dd9c86.png 中的最新精确参数
+    // ============================================================
+    const MODEL = {
+        // 1. 公式系数 (I = (-2R + 1G + -2B + 3*255)/(255-R))
+        a: -2, 
+        b: 1, 
+        c: -2, 
+        d255: 3, 
+
+        // 2. 线性拟合参数 (来自截图第7行：均值点拟合)
+        // Excel: I = 0.0031238255 * c + 2.2071461234
+        k: 0.0031238255,  
+        m: 2.2071461234,  
+
+        // 3. 线性范围 (来自截图第4行)
+        c_min: 3.0,   
+        c_max: 400.0 
+    };
+
+    function calculate() {
+        const R = parseFloat(document.getElementById('val_r').value);
+        const G = parseFloat(document.getElementById('val_g').value);
+        const B = parseFloat(document.getElementById('val_b').value);
+
+        // 输入校验
+        if (isNaN(R) || isNaN(G) || isNaN(B) || R<0 || G<0 || B<0 || R>255 || G>255 || B>255) {
+            showResult("❌ 请输入有效的 RGB 数值 (0 - 255)", "error");
+            return;
+        }
+
+        // 1. 计算分母 denom = 255 - R
+        let denom = 255.0 - R;
+        // 防止分母为0
+        if (Math.abs(denom) < 0.001) {
+            showResult("⚠️ R值过高 (接近255)，导致计算分母为0，无法反演。", "error");
+            return; 
+        }
+
+        // 2. 计算指标 I
+        // 公式: I = (-2*R + 1*G + -2*B + 3*255) / (255-R)
+        let numerator = (MODEL.a * R) + (MODEL.b * G) + (MODEL.c * B) + (MODEL.d255 * 255.0);
+        let I = numerator / denom;
+
+        // 3. 反算浓度 C = (I - m) / k
+        let C = (I - MODEL.m) / MODEL.k;
+
+        // 4. 结果判定
+        let html = "";
+        let type = "";
+
+        if (C < MODEL.c_min) {
+            // 低于下限 (死区)
+            type = "warning";
+            html = `<strong>⚠️ 浓度过低 (低于检测限)</strong><br>
+                    <span style="font-size:20px; font-weight:bold;">&lt; ${MODEL.c_min} uM</span><br>
+                    <span style="font-size:12px; color:#666; opacity:0.8">计算参考值: ${C.toFixed(2)}</span>`;
+        } else if (C > MODEL.c_max) {
+            // 高于上限 (饱和)
+            type = "warning";
+            html = `<strong>⚠️ 浓度过高 (超出线性区)</strong><br>
+                    <span style="font-size:20px; font-weight:bold;">&gt; ${MODEL.c_max} uM</span><br>
+                    <span style="font-size:12px; color:#666; opacity:0.8">计算参考值: ${C.toFixed(2)}</span>`;
+        } else {
+            // 正常范围内
+            type = "success";
+            html = `<strong>✅ 预测浓度</strong><br>
+                    <span style="font-size:32px; color:#1a7f37; font-weight:800;">${C.toFixed(2)}</span> <span style="font-size:18px">uM</span><br>
+                    <span style="font-size:12px; color:#155724; opacity:0.8">颜色指标 I = ${I.toFixed(3)}</span>`;
+        }
+
+        showResult(html, type);
+    }
+
+    function showResult(html, type) {
+        const div = document.getElementById('result-area');
+        div.style.display = 'block';
+        div.className = 'result-box ' + type;
+        div.innerHTML = html;
+    }
+</script>
+
+</body>
+</html>
